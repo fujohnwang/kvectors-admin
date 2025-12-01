@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KVectors API 测试</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 800px;
+      margin: 50px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    .container {
+      background: white;
+      padding: 30px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    h1 {
+      color: #333;
+      border-bottom: 2px solid #00d9ff;
+      padding-bottom: 10px;
+    }
+    button {
+      background: #00d9ff;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 4px;
+      cursor: pointer;
+      margin: 5px;
+      font-size: 14px;
+    }
+    button:hover {
+      background: #00b8e6;
+    }
+    button:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+    }
+    .result {
+      margin-top: 20px;
+      padding: 15px;
+      background: #f8f9fa;
+      border-left: 4px solid #00d9ff;
+      border-radius: 4px;
+      white-space: pre-wrap;
+      font-family: 'Courier New', monospace;
+      font-size: 12px;
+    }
+    .error {
+      border-left-color: #ff5757;
+      background: #fff5f5;
+      color: #c00;
+    }
+    .success {
+      border-left-color: #00f7bf;
+      background: #f0fff9;
+      color: #060;
+    }
+    input {
+      width: 100%;
+      padding: 8px;
+      margin: 5px 0;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+      font-weight: bold;
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🚀 KVectors API 测试工具</h1>
+    
+    <div>
+      <label>API 基础地址:</label>
+      <input type="text" id="apiBase" value="http://localhost:8080" />
+    </div>
+
+    <h2>测试操作</h2>
+    <button onclick="testListCollections()">1. 列出集合</button>
+    <button onclick="testCreateCollection()">2. 创建测试集合</button>
+    <button onclick="testAddVector()">3. 添加向量</button>
+    <button onclick="testQueryVector()">4. 查询向量</button>
+    <button onclick="runAllTests()">运行所有测试</button>
+
+    <div id="result"></div>
+  </div>
+
+  <script>
+    const resultDiv = document.getElementById('result');
+
+    function getApiBase() {
+      return document.getElementById('apiBase').value;
+    }
+
+    function showResult(message, isError = false) {
+      const className = isError ? 'result error' : 'result success';
+      resultDiv.innerHTML = `<div class="${className}">${message}</div>`;
+    }
+
+    async function request(url, options = {}) {
+      const apiBase = getApiBase();
+      try {
+        const response = await fetch(`${apiBase}${url}`, {
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          ...options
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        const data = await response.json();
+        return data;
+      } catch (error) {
+        throw error;
+      }
+    }
+
+    async function testListCollections() {
+      try {
+        showResult('正在列出集合...');
+        const data = await request('/collections');
+        showResult(`✅ 成功！\n\n集合列表:\n${JSON.stringify(data, null, 2)}`);
+      } catch (error) {
+        showResult(`❌ 失败: ${error.message}`, true);
+      }
+    }
+
+    async function testCreateCollection() {
+      try {
+        showResult('正在创建测试集合...');
+        const data = await request('/collections', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: 'test_collection',
+            'index-type': 'ANN',
+            compression: 'NEVER',
+            'similarity-alg': 'COSINE',
+            transient: true
+          })
+        });
+        showResult(`✅ 成功！\n\n响应:\n${JSON.stringify(data, null, 2)}`);
+      } catch (error) {
+        showResult(`❌ 失败: ${error.message}`, true);
+      }
+    }
+
+    async function testAddVector() {
+      try {
+        showResult('正在添加向量...');
+        const data = await request('/collections/test_collection', {
+          method: 'PUT',
+          body: JSON.stringify({
+            vector: [0.1, 0.2, 0.3, 0.4, 0.5],
+            rid: 'test_record_001',
+            metadata: '{"title": "测试文档", "category": "测试"}'
+          })
+        });
+        showResult(`✅ 成功！\n\n响应:\n${JSON.stringify(data, null, 2)}`);
+      } catch (error) {
+        showResult(`❌ 失败: ${error.message}`, true);
+      }
+    }
+
+    async function testQueryVector() {
+      try {
+        showResult('正在查询向量...');
+        const data = await request('/collections/test_collection', {
+          method: 'POST',
+          body: JSON.stringify({
+            vector: [0.1, 0.2, 0.3, 0.4, 0.5]
+          })
+        });
+        showResult(`✅ 成功！\n\n查询结果:\n${JSON.stringify(data, null, 2)}`);
+      } catch (error) {
+        showResult(`❌ 失败: ${error.message}`, true);
+      }
+    }
+
+    async function runAllTests() {
+      showResult('开始运行所有测试...\n');
+      
+      const tests = [
+        { name: '列出集合', fn: testListCollections },
+        { name: '创建集合', fn: testCreateCollection },
+        { name: '添加向量', fn: testAddVector },
+        { name: '查询向量', fn: testQueryVector }
+      ];
+
+      for (const test of tests) {
+        try {
+          await test.fn();
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        } catch (error) {
+          console.error(`测试 "${test.name}" 失败:`, error);
+        }
+      }
+    }
+
+    // 页面加载时测试连接
+    window.addEventListener('load', () => {
+      showResult('👋 欢迎使用 KVectors API 测试工具\n\n点击上方按钮开始测试 API 连接');
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,350 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+JsonResponse.scala
+KVectorDBRoutes.scala
+VectorCollectionRoutes.scala
+WebApiRouteRegister.scala
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="JsonResponse.scala">
+package com.keevol.kvectors.api.webapi
+
+import com.linecorp.armeria.common.{HttpResponse, MediaType}
+import io.vertx.core.json.JsonObject
+
+trait JsonResponse {
+  def jsonResponse(json: JsonObject): HttpResponse = HttpResponse.of(MediaType.JSON, json.encode())
+}
+</file>
+
+<file path="KVectorDBRoutes.scala">
+package com.keevol.kvectors.api.webapi
+
+/**
+ * <pre>
+ * ██╗  ██╗ ███████╗ ███████╗ ██╗   ██╗  ██████╗  ██╗
+ * ██║ ██╔╝ ██╔════╝ ██╔════╝ ██║   ██║ ██╔═══██╗ ██║
+ * █████╔╝  █████╗   █████╗   ██║   ██║ ██║   ██║ ██║
+ * ██╔═██╗  ██╔══╝   ██╔══╝   ╚██╗ ██╔╝ ██║   ██║ ██║
+ * ██║  ██╗ ███████╗ ███████╗  ╚████╔╝  ╚██████╔╝ ███████╗
+ * ╚═╝  ╚═╝ ╚══════╝ ╚══════╝   ╚═══╝    ╚═════╝  ╚══════╝
+ * </pre>
+ * <p>
+ * KEEp eVOLution!
+ * <p>
+ *
+ * @author fq@keevol.cn
+ * @since 2017.5.12
+ * <p>
+ * Copyright 2017 © 杭州福强科技有限公司版权所有 (<a href="https://www.keevol.cn">keevol.cn</a>)
+ */
+
+import com.keevol.kvectors.KVectors
+import com.keevol.kvectors.collections.creators.JsonConfigKVectorCollectionsCreator
+import com.keevol.kvectors.enums.{CompressionStrategy, IndexStrategy, SimilarityAlg}
+import com.linecorp.armeria.common.{HttpResponse, HttpStatus}
+import com.linecorp.armeria.server.ServiceRequestContext
+import com.linecorp.armeria.server.annotation.{Get, Post, Put}
+import io.vertx.core.json.{JsonArray, JsonObject}
+import org.apache.commons.lang3.StringUtils
+import org.apache.commons.lang3.exception.ExceptionUtils
+import org.slf4j.LoggerFactory
+
+
+class KVectorDBRoutes(kdb: KVectors) extends JsonResponse {
+  private val logger = LoggerFactory.getLogger(getClass.getName)
+
+  @Get("/collections")
+  def listCollections(): HttpResponse = {
+    val ja = new JsonArray()
+    kdb.listCollections().foreach(c => ja.add(c))
+    jsonResponse(JsonObject.of("collections", ja))
+  }
+
+
+  /**
+   * This is the v1 api endpoint to create a vector collection which is controlled by serverside and limited to 3 fixed vector collection type.
+   *
+   * <pre>
+   *{
+   *"name": "collectionName",
+   *"index-type": "",
+   *"compression": "",
+   *"similarity-alg": "",
+   *"transient": false
+   *}
+   * </pre>
+   */
+  @Post("/collections")
+  def addCollection(body: String, ctx: ServiceRequestContext): HttpResponse = {
+    try {
+      val json = new JsonObject(body)
+      val collectionName = StringUtils.trimToEmpty(json.getString("name"))
+      require(StringUtils.isNotEmpty(collectionName))
+
+      val indexTypeValue = StringUtils.trimToEmpty(json.getString("index-type"))
+      val indexStrategy = if (StringUtils.isEmpty(indexTypeValue)) {
+        IndexStrategy.NO_INDEX
+      } else {
+        IndexStrategy.valueOf(indexTypeValue.toUpperCase)
+      }
+
+      val compressionValue = StringUtils.trimToEmpty(json.getString("compression"))
+      val compressionStrategy = if (StringUtils.isEmpty(compressionValue)) {
+        CompressionStrategy.NO
+      } else {
+        CompressionStrategy.valueOf(compressionValue.toUpperCase())
+      }
+
+      val similarityValue = StringUtils.trimToEmpty(json.getString("similarity-alg"))
+      val similarityAlg = if (StringUtils.isEmpty(similarityValue)) {
+        SimilarityAlg.COSINE
+      } else {
+        SimilarityAlg.valueOf(similarityValue.toUpperCase())
+      }
+
+      val transient: Boolean = if (json.containsKey("transient")) json.getBoolean("transient") else false
+
+      ctx.blockingTaskExecutor().execute(() => {
+        kdb.createVectorCollection(collectionName, indexStrategy = indexStrategy, compressionStrategy = compressionStrategy, similarityAlg = similarityAlg, inMemory = transient)
+      })
+
+      jsonResponse(JsonObject.of("message", "ok"))
+    } catch {
+      case t: Throwable => {
+        logger.error(s"something goes wrong when create vector collection: ${ExceptionUtils.getStackTrace(t)}")
+        HttpResponse.of(HttpStatus.INTERNAL_SERVER_ERROR)
+      }
+    }
+  }
+
+  /**
+   * This is v2 but ok with same endpoint url, since v1 is POST and v2 is PUT.
+   *
+   * v2 will accept new json-format vector collection creation configuration which conforms to specific vector collection implementation type.
+   *
+   * v1 just accept coarse-grained configuration for several vector collection types.
+   *
+   * @param body configuration content which should be in json format
+   * @param ctx request context
+   * @return result http response
+   */
+  @Put("/collections")
+  def createCollection(body: String, ctx: ServiceRequestContext): HttpResponse = {
+    try {
+      val json = new JsonObject(body)
+
+      ctx.blockingTaskExecutor().execute(() => {
+        kdb.createVectorCollection(new JsonConfigKVectorCollectionsCreator(json, dataDir = kdb.dataDir))
+      })
+
+      jsonResponse(JsonObject.of("message", "ok"))
+    } catch {
+      case t: Throwable => {
+        logger.error(s"something goes wrong when create vector collection: ${ExceptionUtils.getStackTrace(t)}")
+        HttpResponse.of(HttpStatus.INTERNAL_SERVER_ERROR)
+      }
+    }
+  }
+
+}
+</file>
+
+<file path="VectorCollectionRoutes.scala">
+package com.keevol.kvectors.api.webapi
+
+/**
+ * <pre>
+ * ██╗  ██╗ ███████╗ ███████╗ ██╗   ██╗  ██████╗  ██╗
+ * ██║ ██╔╝ ██╔════╝ ██╔════╝ ██║   ██║ ██╔═══██╗ ██║
+ * █████╔╝  █████╗   █████╗   ██║   ██║ ██║   ██║ ██║
+ * ██╔═██╗  ██╔══╝   ██╔══╝   ╚██╗ ██╔╝ ██║   ██║ ██║
+ * ██║  ██╗ ███████╗ ███████╗  ╚████╔╝  ╚██████╔╝ ███████╗
+ * ╚═╝  ╚═╝ ╚══════╝ ╚══════╝   ╚═══╝    ╚═════╝  ╚══════╝
+ * </pre>
+ * <p>
+ * KEEp eVOLution!
+ * <p>
+ *
+ * @author fq@keevol.cn
+ * @since 2017.5.12
+ * <p>
+ * Copyright 2017 © 杭州福强科技有限公司版权所有 (<a href="https://www.keevol.cn">keevol.cn</a>)
+ */
+
+import com.keevol.kvectors.ops.KVectorMetrics
+import com.keevol.kvectors.{KVectors, VectorMetadata, VectorRecord}
+import com.keevol.kvectors.utils.{JsonArrayToFloatArray, With}
+import com.linecorp.armeria.common.{HttpResponse, HttpStatus}
+import com.linecorp.armeria.server.ServiceRequestContext
+import com.linecorp.armeria.server.annotation.{Param, Post, Put}
+import io.vertx.core.json.{JsonArray, JsonObject}
+import org.apache.commons.lang3.exception.ExceptionUtils
+import org.slf4j.LoggerFactory
+
+class VectorCollectionRoutes(kdb: KVectors) extends JsonResponse {
+  private val logger = LoggerFactory.getLogger(getClass.getName)
+  private val qTimer = KVectorMetrics.timer(getClass.getName + "#query")
+  private val addTimer = KVectorMetrics.timer(getClass.getName + "#add")
+
+  /**
+   * query with post since we need json to post the query vector content.
+   */
+  @Post("/collections/{name}")
+  def querySimilarVectors(body: String, @Param("name") name: String, ctx: ServiceRequestContext): HttpResponse = {
+    With(qTimer.time()) {
+      try {
+        require(kdb.containsCollection(name), s"the collection with name: ${name} must exists")
+
+        val json = new JsonObject(body)
+        require(json.containsKey("vector"))
+
+        val vectorArray = json.getJsonArray("vector")
+        val vector = JsonArrayToFloatArray(vectorArray)
+
+        val vectors = new JsonArray()
+        kdb.getCollection(name).get.query(vector).forEach(vr => {
+          vectors.add(JsonObject.of("id", vr.id, "score", vr.score.get, "meta", vr.meta))
+        })
+        jsonResponse(JsonObject.of("candidates", vectors))
+      } catch {
+        case t: Throwable => {
+          logger.warn(ExceptionUtils.getStackTrace(t))
+          HttpResponse.of(HttpStatus.BAD_REQUEST)
+        }
+      }
+    }
+  }
+
+  /**
+   * add vector with json schema:
+   * {
+   *   "vector": [],
+   *   "rid": "",
+   *   "metadata": {
+   *   }
+   * }
+   */
+  @Put("/collections/{name}")
+  def addVector(body: String, @Param("name") name: String, ctx: ServiceRequestContext): HttpResponse = {
+    With(addTimer.time()) {
+      try {
+        require(kdb.containsCollection(name), s"the collection with name: ${name} must exists")
+
+        val json = new JsonObject(body)
+        require(json.containsKey("vector"))
+        require(json.containsKey("rid"))
+
+        val vectorArray = json.getJsonArray("vector")
+        val vector = JsonArrayToFloatArray(vectorArray)
+        val rid = json.getString("rid")
+        val metadata = json.getString("metadata", "{}")
+        kdb.getCollection(name).get.add(VectorRecord(vector, VectorMetadata(rid, Option(new JsonObject(metadata)))))
+        jsonResponse(JsonObject.of("message", "added!"))
+      } catch {
+        case t: Throwable => {
+          logger.warn(ExceptionUtils.getStackTrace(t))
+          HttpResponse.of(HttpStatus.BAD_REQUEST)
+        }
+      }
+    }
+  }
+
+}
+</file>
+
+<file path="WebApiRouteRegister.scala">
+package com.keevol.kvectors.api.webapi
+
+import com.linecorp.armeria.common.{HttpResponse, MediaType}
+import com.linecorp.armeria.server.ServiceBindingBuilder
+import io.vertx.core.json.JsonObject
+
+import java.util.function.Consumer
+
+/**
+ * make it type-safer for webapi
+ *
+ * annotated service is preferred since only it has docs service support
+ *<pre>
+ *     \@Get("/api/users/{id}   "   )
+ *     public HttpResponse getUser(@Param("id") String id) {
+ *         return HttpResponse.of("User: %s", id);
+ *     }
+ *     </pre>
+ */
+trait WebApiRouteRegister extends Consumer[ServiceBindingBuilder] {
+  override def accept(builder: ServiceBindingBuilder): Unit = {
+    apply(builder)
+  }
+
+  def apply(builder: ServiceBindingBuilder): Unit
+
+  def jsonResponse(json: JsonObject): HttpResponse = HttpResponse.of(MediaType.JSON, json.encode())
+}
+
+/**
+ * A demo impl.
+ *
+ * use it by registering it with `serverBuilder.withRoute(helloWebApi)`
+ *
+ * prefer annotated version instead this !!!
+ * Although this is more like vert.x style.
+ */
+class HelloWebApi extends WebApiRouteRegister {
+
+  override def apply(builder: ServiceBindingBuilder): Unit = {
+    builder.get("/hello").build((ctx, req) => {
+      HttpResponse.of("hello")
+    })
+    builder.get("/hello2").build((ctx, req) => {
+      jsonResponse(JsonObject.of("type", "json response"))
+    })
+  }
+}
+</file>
+
+</files>
